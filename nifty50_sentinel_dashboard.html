@@ -1,0 +1,381 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Barlow+Condensed:wght@400;500;600;700;900&display=swap');
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#060a12;color:#b8cce0;font-family:'IBM Plex Mono','Courier New',monospace;}
+select option{background:#0b1120;color:#b8cce0;}
+::-webkit-scrollbar{width:4px;height:4px;}
+::-webkit-scrollbar-track{background:#060a12;}
+::-webkit-scrollbar-thumb{background:#172030;border-radius:2px;}
+input:focus,select:focus{border-color:#3d8bff!important;outline:none;}
+.tab-btn{background:none;border:none;cursor:pointer;font-family:'IBM Plex Mono',monospace;font-size:11px;letter-spacing:1px;padding:8px 16px;border-bottom:2px solid transparent;transition:all 0.15s;color:#3d5270;}
+.tab-btn.active{border-bottom-color:#3d8bff;color:#3d8bff;}
+.tab-btn:hover:not(.active){color:#b8cce0;}
+.flash{animation:flashIn 0.4s ease;}
+@keyframes flashIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+textarea{resize:vertical;}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const {useState,useEffect}=React;
+
+const STOCKS=['ADANIENT','ADANIPORTS','APOLLOHOSP','ASIANPAINT','AXISBANK','BAJAJ-AUTO','BAJFINANCE','BAJAJFINSV','BPCL','BHARTIARTL','BRITANNIA','CIPLA','COALINDIA','DIVISLAB','DRREDDY','EICHERMOT','ETERNAL','GRASIM','HCLTECH','HDFCBANK','HDFCLIFE','HEROMOTOCO','HINDALCO','HINDUNILVR','ICICIBANK','ITC','INDUSINDBK','INFY','JSWSTEEL','KOTAKBANK','LT','M&M','MARUTI','NTPC','NESTLEIND','ONGC','POWERGRID','RELIANCE','SBILIFE','SHRIRAMFIN','SBIN','SUNPHARMA','TCS','TATACONSUM','TATAMOTORS','TATASTEEL','TECHM','TITAN','TRENT','ULTRACEMCO','WIPRO'];
+const SECTORS={ADANIENT:'Conglomerate',ADANIPORTS:'Infra',APOLLOHOSP:'Healthcare',ASIANPAINT:'Paints',AXISBANK:'Banking','BAJAJ-AUTO':'Auto',BAJFINANCE:'NBFC',BAJAJFINSV:'Finance',BPCL:'Oil & Gas',BHARTIARTL:'Telecom',BRITANNIA:'FMCG',CIPLA:'Pharma',COALINDIA:'Mining',DIVISLAB:'Pharma',DRREDDY:'Pharma',EICHERMOT:'Auto',ETERNAL:'Consumer',GRASIM:'Cement',HCLTECH:'IT',HDFCBANK:'Banking',HDFCLIFE:'Insurance',HEROMOTOCO:'Auto',HINDALCO:'Metals',HINDUNILVR:'FMCG',ICICIBANK:'Banking',ITC:'FMCG',INDUSINDBK:'Banking',INFY:'IT',JSWSTEEL:'Steel',KOTAKBANK:'Banking',LT:'Infra','M&M':'Auto',MARUTI:'Auto',NTPC:'Power',NESTLEIND:'FMCG',ONGC:'Oil & Gas',POWERGRID:'Power',RELIANCE:'Conglomerate',SBILIFE:'Insurance',SHRIRAMFIN:'NBFC',SBIN:'Banking',SUNPHARMA:'Pharma',TCS:'IT',TATACONSUM:'FMCG',TATAMOTORS:'Auto',TATASTEEL:'Steel',TECHM:'IT',TITAN:'Consumer',TRENT:'Retail',ULTRACEMCO:'Cement',WIPRO:'IT'};
+const LOT_SIZES={RELIANCE:250,TCS:150,HDFCBANK:550,INFY:300,ICICIBANK:700,SBIN:1500,AXISBANK:625,KOTAKBANK:400,HCLTECH:350,WIPRO:1500,BAJFINANCE:125,MARUTI:100,LT:225,ASIANPAINT:200,HINDUNILVR:300,SUNPHARMA:700,BHARTIARTL:475,TITAN:375,NTPC:4500,ONGC:1925,DEFAULT:500};
+
+const sentColor=s=>{if(!s)return'#3d5275';const u=s.toUpperCase();if(u==='BULLISH'||u==='POSITIVE')return'#00e87a';if(u==='BEARISH'||u==='NEGATIVE')return'#ff2d55';return'#ffb800';};
+const fmtNum=n=>n>=0?`+${n.toFixed(0)}`:n.toFixed(0);
+
+function calcSignal(newsScore,pcr,ceOI,peOI){
+  let optScore=0;
+  const p=parseFloat(pcr),c=parseFloat(ceOI),pe=parseFloat(peOI);
+  if(!isNaN(p)){if(p>1.3)optScore+=35;else if(p>1.0)optScore+=15;else if(p<0.7)optScore-=35;else if(p<1.0)optScore-=15;}
+  if(!isNaN(c)&&!isNaN(pe)&&c>0){const r=pe/c;if(r>1.25)optScore+=25;else if(r>1.05)optScore+=10;else if(r<0.75)optScore-=25;else if(r<0.95)optScore-=10;}
+  const combined=Math.round((newsScore||0)*0.60+optScore*0.40);
+  return{combined:Math.max(-100,Math.min(100,combined)),optScore};
+}
+
+function getSetup(combined,iv){
+  const ivHigh=parseFloat(iv)>60,ivLow=parseFloat(iv)<30;
+  if(combined>45)return{label:ivHigh?'Bull Put Spread':'Long Call / Bull Call Spread',dir:'BULLISH',color:'#00e87a',risk:ivHigh?'Defined Risk':'Medium',steps:ivHigh?['Sell 1 OTM Put (1-2 strikes below ATM)','Buy 1 further OTM Put (hedge)','Target: Full premium received','SL: Debit > 2× premium collected']:['Buy ATM Call (nearest expiry)','Target: 1:2.5 Risk:Reward ratio','SL: Below nearest support level','Book 50% profit at 1:1, trail rest'],note:ivHigh?'High IV: Sell premium. Collect credit while staying bullish.':ivLow?'Low IV: Options cheap — ideal time to buy calls.':'Strong bullish confluence. Directional call buying.'};
+  if(combined<-45)return{label:ivHigh?'Bear Call Spread':'Long Put / Bear Put Spread',dir:'BEARISH',color:'#ff2d55',risk:ivHigh?'Defined Risk':'Medium',steps:ivHigh?['Sell 1 OTM Call (1-2 strikes above ATM)','Buy 1 further OTM Call (hedge)','Target: Full premium received','SL: Debit > 2× premium collected']:['Buy ATM Put (nearest expiry)','Target: 1:2.5 Risk:Reward ratio','SL: Above nearest resistance level','Book 50% profit at 1:1, trail rest'],note:ivHigh?'High IV: Sell credit spread. Decay + direction aligned.':'Strong bearish. Put buying with strict stop-loss.'};
+  if(Math.abs(combined)<25&&ivHigh)return{label:'Iron Condor / Short Straddle',dir:'NEUTRAL',color:'#ffb800',risk:'Defined / High',steps:['Sell ATM Call + ATM Put (straddle)','OR: Buy wings for Iron Condor (safer)','Target: 30-50% of premium collected','SL: If price breaks breakeven points'],note:'Neutral + High IV = premium selling opportunity. Monitor delta daily.'};
+  return{label:'⚠ WAIT — No Clear Edge',dir:'NEUTRAL',color:'#ffb800',risk:'No Trade',steps:['Insufficient signal strength','Wait for news or price confirmation','Review options OI buildup at key strikes','Re-analyze post major market events'],note:'Conflicting signals. Preserve capital — no trade is a valid position.'};
+}
+
+function App(){
+  const[stock,setStock]=useState('RELIANCE');
+  const[analysis,setAnalysis]=useState(null);
+  const[loading,setLoading]=useState(false);
+  const[error,setError]=useState(null);
+  const[opts,setOpts]=useState({pcr:'',maxPain:'',ceOI:'',peOI:'',iv:'',dte:''});
+  const[trades,setTrades]=useState([]);
+  const[btNotes,setBtNotes]=useState([]);
+  const[tab,setTab]=useState('signal');
+  const[now,setNow]=useState(new Date());
+  const[noteText,setNoteText]=useState('');
+  const[tradeForm,setTradeForm]=useState({date:new Date().toISOString().split('T')[0],type:'CE',strike:'',expiry:'',buy:'',sell:'',lots:'1',status:'OPEN',sentiment:'BULLISH'});
+
+  useEffect(()=>{const t=setInterval(()=>setNow(new Date()),1000);return()=>clearInterval(t);},[]);
+
+  async function analyze(){
+    setLoading(true);setError(null);setAnalysis(null);
+    try{
+      const res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"claude-sonnet-4-20250514",max_tokens:1000,tools:[{type:"web_search_20250305",name:"web_search"}],system:`You are a senior equity analyst for Indian stock markets (NSE/BSE). Search for the latest news, earnings, analyst ratings, FII/DII activity, regulatory developments.\n\nReturn ONLY a valid JSON object — no markdown, no backticks, no explanations:\n{"sentiment":"BULLISH","score":72,"news":[{"headline":"...","source":"ET Markets","impact":"POSITIVE","summary":"One concise sentence.","date":"Apr 19, 2026"}],"keyDrivers":["Strong Q4 PAT growth","FII net buyers"],"riskFactors":["Global headwinds","Rising input costs"],"shortTermOutlook":"1-2 sentence view for next 5-10 trading sessions.","technicalNote":"Key support at X, resistance at Y.","analystConsensus":"BUY"}\n\nScore: -100 to +100. Include 4-6 news items. Impact: POSITIVE, NEGATIVE, or NEUTRAL.`,messages:[{role:"user",content:`Search and analyze the latest news, earnings, analyst upgrades/downgrades, FII/DII flows, and corporate announcements for ${stock} (NSE India). Today is ${now.toLocaleDateString('en-IN')}. Return JSON only.`}]})});
+      if(!res.ok)throw new Error(`API error ${res.status}`);
+      const d=await res.json();
+      const text=d.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+      const match=text.match(/\{[\s\S]*\}/);
+      if(!match)throw new Error('Could not parse AI response');
+      const parsed=JSON.parse(match[0]);
+      setAnalysis({...parsed,stock,ts:now.toLocaleTimeString('en-IN')});
+    }catch(e){setError(e.message);}
+    setLoading(false);
+  }
+
+  function addTrade(){
+    if(!tradeForm.strike||!tradeForm.buy)return;
+    const b=parseFloat(tradeForm.buy),s=parseFloat(tradeForm.sell),l=parseInt(tradeForm.lots)||1;
+    const ls=LOT_SIZES[stock]||LOT_SIZES.DEFAULT;
+    const pnl=tradeForm.status==='CLOSED'&&!isNaN(b)&&!isNaN(s)?(s-b)*l*ls:null;
+    const pnlPct=(!isNaN(b)&&!isNaN(s)&&b>0)?((s-b)/b*100).toFixed(1):null;
+    setTrades(prev=>[{...tradeForm,stock,id:Date.now(),pnl,pnlPct,lotSize:ls},...prev]);
+    setTradeForm(f=>({...f,strike:'',buy:'',sell:'',expiry:'',status:'OPEN'}));
+  }
+
+  function closeTrade(id){
+    const sellStr=prompt('Enter sell/exit price (₹):');
+    if(!sellStr)return;
+    const sellP=parseFloat(sellStr);
+    setTrades(prev=>prev.map(t=>{
+      if(t.id!==id)return t;
+      const b=parseFloat(t.buy),l=parseInt(t.lots)||1;
+      const pnl=(sellP-b)*l*t.lotSize;
+      return{...t,sell:sellStr,status:'CLOSED',pnl,pnlPct:((sellP-b)/b*100).toFixed(1)};
+    }));
+  }
+
+  function addNote(){
+    if(!noteText.trim())return;
+    setBtNotes(prev=>[{id:Date.now(),date:now.toLocaleDateString('en-IN'),stock,text:noteText,sentiment:analysis?.sentiment||'N/A',score:analysis?.score||0},...prev]);
+    setNoteText('');
+  }
+
+  const{combined,optScore}=calcSignal(analysis?.score,opts.pcr,opts.ceOI,opts.peOI);
+  const setup=getSetup(combined,opts.iv);
+  const totalPnL=trades.reduce((s,t)=>s+(t.pnl||0),0);
+  const closedTrades=trades.filter(t=>t.status==='CLOSED');
+  const winTrades=closedTrades.filter(t=>t.pnl>0).length;
+  const winRate=closedTrades.length?((winTrades/closedTrades.length)*100).toFixed(0):null;
+
+  const C={bg:'#060a12',card:'#0b1120',card2:'#0e1528',border:'#172030',border2:'#1e2d45',green:'#00e87a',red:'#ff2d55',amber:'#ffb800',blue:'#3d8bff',text:'#b8cce0',muted:'#3d5270',dim:'#28384f',mono:"'IBM Plex Mono','Courier New',monospace",cond:"'Barlow Condensed','Arial Narrow',sans-serif"};
+  const card={background:C.card,border:`1px solid ${C.border}`,borderRadius:'8px',padding:'16px'};
+  const inp={background:C.bg,border:`1px solid ${C.border2}`,borderRadius:'5px',color:C.text,fontFamily:C.mono,fontSize:'12px',padding:'8px 10px',width:'100%',outline:'none',boxSizing:'border-box'};
+  const lbl={fontSize:'10px',letterSpacing:'2px',color:C.muted,textTransform:'uppercase',marginBottom:'5px',display:'block'};
+
+  const Btn=({onClick,children,color=C.blue,disabled,full})=>React.createElement('button',{onClick,disabled,style:{background:color,border:'none',borderRadius:'5px',color:'#000',fontFamily:C.cond,fontSize:'14px',fontWeight:800,letterSpacing:'1px',padding:'9px 18px',cursor:disabled?'not-allowed':'pointer',opacity:disabled?0.5:1,width:full?'100%':'auto',transition:'opacity 0.15s',whiteSpace:'nowrap'}},children);
+
+  const pcrNum=parseFloat(opts.pcr);
+  const pcrSignal=!isNaN(pcrNum)?(pcrNum>1.3?{t:'STRONG BULLISH',c:C.green}:pcrNum>1.0?{t:'MILD BULLISH',c:C.green}:pcrNum<0.7?{t:'STRONG BEARISH',c:C.red}:pcrNum<1.0?{t:'MILD BEARISH',c:C.red}:{t:'NEUTRAL',c:C.amber}):null;
+  const oiRatio=!isNaN(parseFloat(opts.ceOI))&&!isNaN(parseFloat(opts.peOI))&&parseFloat(opts.ceOI)>0?(parseFloat(opts.peOI)/parseFloat(opts.ceOI)):null;
+  const ivNum=parseFloat(opts.iv);
+  const ivSignal=!isNaN(ivNum)?(ivNum>65?{t:'HIGH — Sell premium',c:C.red}:ivNum<30?{t:'LOW — Buy options',c:C.green}:{t:'NORMAL',c:C.amber}):null;
+
+  return React.createElement('div',{style:{minHeight:'100vh',background:C.bg,color:C.text,fontFamily:C.mono,padding:'14px',fontSize:'12px'}},
+
+    // HEADER
+    React.createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',borderBottom:`1px solid ${C.border}`,paddingBottom:'12px',marginBottom:'14px',flexWrap:'wrap',gap:'8px'}},
+      React.createElement('div',null,
+        React.createElement('div',{style:{fontFamily:C.cond,fontSize:'28px',fontWeight:900,letterSpacing:'6px',color:C.green,lineHeight:1,textShadow:`0 0 30px ${C.green}44`}},'NIFTY 50 SENTINEL'),
+        React.createElement('div',{style:{fontSize:'10px',color:C.muted,letterSpacing:'2px',marginTop:'3px'}},'NEWS SENTIMENT × OPTIONS CHAIN × SMART MONEY TRACKER')
+      ),
+      React.createElement('div',{style:{textAlign:'right'}},
+        React.createElement('div',{style:{color:C.green,fontWeight:600}},now.toLocaleTimeString('en-IN'),' IST'),
+        React.createElement('div',{style:{fontSize:'10px',color:C.muted}},now.toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'})),
+        React.createElement('div',{style:{fontSize:'10px',color:C.amber,marginTop:'2px'}},'⬤ NSE F&O Tracker — Educational Use Only')
+      )
+    ),
+
+    // STOCK SELECTOR
+    React.createElement('div',{style:{display:'flex',gap:'8px',marginBottom:'14px',alignItems:'flex-end',flexWrap:'wrap'}},
+      React.createElement('div',null,
+        React.createElement('span',{style:lbl},'Select Stock'),
+        React.createElement('select',{value:stock,onChange:e=>setStock(e.target.value),style:{...inp,width:'180px'}},
+          STOCKS.map(s=>React.createElement('option',{key:s,value:s},s))
+        )
+      ),
+      React.createElement('div',{style:{background:'#172030',border:`1px solid ${C.border2}`,borderRadius:'5px',padding:'8px 12px',fontSize:'11px',color:C.blue}},SECTORS[stock]||'—'),
+      React.createElement('div',{style:{background:'#172030',border:`1px solid ${C.border2}`,borderRadius:'5px',padding:'8px 12px',fontSize:'11px',color:C.muted}},'Lot: '+(LOT_SIZES[stock]||LOT_SIZES.DEFAULT)),
+      React.createElement(Btn,{onClick:analyze,disabled:loading,color:C.green},loading?'● SCANNING...':'▶ ANALYZE NEWS'),
+      analysis&&React.createElement('div',{style:{fontSize:'10px',color:C.muted}},'Updated: '+analysis.ts),
+      error&&React.createElement('div',{style:{fontSize:'11px',color:C.red,maxWidth:'260px'}},'⚠ '+error)
+    ),
+
+    // MAIN GRID
+    React.createElement('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'12px',marginBottom:'12px'}},
+
+      // PANEL 1: NEWS SENTIMENT
+      React.createElement('div',{style:card},
+        React.createElement('div',{style:{fontSize:'11px',letterSpacing:'2px',color:sentColor(analysis?.sentiment),marginBottom:'12px',display:'flex',justifyContent:'space-between',alignItems:'center'}},
+          React.createElement('span',null,'▲ NEWS SENTIMENT'),
+          analysis&&React.createElement('span',{style:{fontSize:'10px',color:C.muted}},analysis.stock)
+        ),
+        !analysis&&!loading&&React.createElement('div',{style:{color:C.muted,textAlign:'center',padding:'40px 0',lineHeight:2.2}},'Select a stock above',React.createElement('br'),'and click ▶ ANALYZE NEWS',React.createElement('br'),'to fetch live sentiment'),
+        loading&&React.createElement('div',{style:{textAlign:'center',padding:'40px 0'}},
+          React.createElement('div',{style:{fontFamily:C.cond,fontSize:'18px',letterSpacing:'3px',color:C.amber}},'SCANNING MARKETS...'),
+          React.createElement('div',{style:{color:C.muted,marginTop:'8px',fontSize:'11px',lineHeight:1.8}},'ET Markets · Moneycontrol · NSE Filings',React.createElement('br'),'Searching analyst reports & FII data...')
+        ),
+        analysis&&!loading&&React.createElement('div',{className:'flash'},
+          React.createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'10px'}},
+            React.createElement('div',{style:{fontFamily:C.cond,fontSize:'24px',fontWeight:900,color:sentColor(analysis.sentiment),letterSpacing:'2px'}},analysis.sentiment),
+            React.createElement('div',{style:{textAlign:'right'}},
+              React.createElement('div',{style:{fontSize:'22px',fontWeight:600,color:sentColor(analysis.sentiment)}},(analysis.score>0?'+':'')+analysis.score),
+              React.createElement('div',{style:{fontSize:'9px',color:C.muted}},'SCORE /100')
+            )
+          ),
+          React.createElement('div',{style:{background:'#060a12',borderRadius:'3px',height:'6px',marginBottom:'12px',overflow:'hidden'}},
+            React.createElement('div',{style:{height:'100%',borderRadius:'3px',transition:'width 0.6s ease',background:sentColor(analysis.sentiment),width:`${Math.abs(analysis.score)}%`,marginLeft:analysis.score<0?`${100-Math.abs(analysis.score)}%`:'0'}})
+          ),
+          analysis.analystConsensus&&React.createElement('div',{style:{marginBottom:'10px',display:'flex',gap:'8px',alignItems:'center'}},
+            React.createElement('span',{style:{fontSize:'10px',color:C.muted,letterSpacing:'1px'}},'ANALYST CONSENSUS:'),
+            React.createElement('span',{style:{fontFamily:C.cond,fontWeight:700,fontSize:'14px',color:analysis.analystConsensus==='BUY'?C.green:analysis.analystConsensus==='SELL'?C.red:C.amber}},analysis.analystConsensus)
+          ),
+          React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:'7px',maxHeight:'220px',overflowY:'auto',marginBottom:'12px'}},
+            (analysis.news||[]).map((n,i)=>React.createElement('div',{key:i,style:{background:C.card2,borderRadius:'5px',padding:'8px 10px',borderLeft:`2px solid ${sentColor(n.impact)}`}},
+              React.createElement('div',{style:{fontSize:'11px',color:C.text,marginBottom:'3px',lineHeight:1.4}},n.headline),
+              React.createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center'}},
+                React.createElement('span',{style:{fontSize:'10px',color:C.muted}},n.source+' · '+n.date),
+                React.createElement('span',{style:{fontSize:'9px',color:sentColor(n.impact),letterSpacing:'1px'}},n.impact)
+              ),
+              n.summary&&React.createElement('div',{style:{fontSize:'10px',color:C.muted,marginTop:'3px',lineHeight:1.4}},n.summary)
+            ))
+          ),
+          React.createElement('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'8px',marginBottom:'10px'}},
+            analysis.keyDrivers?.length>0&&React.createElement('div',null,
+              React.createElement('span',{style:{...lbl,color:C.green}},'CATALYSTS'),
+              analysis.keyDrivers.map((d,i)=>React.createElement('div',{key:i,style:{fontSize:'10px',color:C.green,marginBottom:'2px'}},'↑ '+d))
+            ),
+            analysis.riskFactors?.length>0&&React.createElement('div',null,
+              React.createElement('span',{style:{...lbl,color:C.red}},'RISKS'),
+              analysis.riskFactors.map((r,i)=>React.createElement('div',{key:i,style:{fontSize:'10px',color:C.red,marginBottom:'2px'}},'↓ '+r))
+            )
+          ),
+          analysis.shortTermOutlook&&React.createElement('div',{style:{background:C.card2,padding:'8px 10px',borderRadius:'5px',borderLeft:`2px solid ${C.blue}`,marginBottom:'8px'}},
+            React.createElement('span',{style:{...lbl,color:C.blue}},'SHORT-TERM OUTLOOK'),
+            React.createElement('div',{style:{fontSize:'11px',color:C.text,lineHeight:1.5}},analysis.shortTermOutlook)
+          ),
+          analysis.technicalNote&&React.createElement('div',{style:{fontSize:'10px',color:C.muted,borderTop:`1px solid ${C.border}`,paddingTop:'8px'}},'📊 '+analysis.technicalNote)
+        )
+      ),
+
+      // PANEL 2: OPTIONS CHAIN
+      React.createElement('div',{style:card},
+        React.createElement('div',{style:{fontSize:'11px',letterSpacing:'2px',color:C.blue,marginBottom:'4px'}},'◆ OPTIONS CHAIN DATA'),
+        React.createElement('div',{style:{fontSize:'10px',color:C.muted,marginBottom:'14px'}},'Source: NSE India → F&O → Option Chain → '+stock),
+        React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:'10px'}},
+          [{key:'pcr',label:'Put-Call Ratio (PCR)',hint:'e.g. 1.25 · >1.2 Bullish / <0.8 Bearish'},{key:'maxPain',label:'Max Pain Strike (₹)',hint:'Price stock gravitates to on expiry'},{key:'ceOI',label:'Total CE Open Interest (Lacs)',hint:'Sum of all call strikes OI'},{key:'peOI',label:'Total PE Open Interest (Lacs)',hint:'Sum of all put strikes OI'},{key:'iv',label:'IV Percentile (%)',hint:'<30 Buy options · >65 Sell premium'},{key:'dte',label:'Days to Expiry (DTE)',hint:'Remaining days in current series'}].map(f=>
+            React.createElement('div',{key:f.key},
+              React.createElement('span',{style:lbl},f.label),
+              React.createElement('input',{type:'number',step:'any',placeholder:f.hint,value:opts[f.key],onChange:e=>setOpts(o=>({...o,[f.key]:e.target.value})),style:inp})
+            )
+          )
+        ),
+        React.createElement('div',{style:{marginTop:'14px',background:C.card2,borderRadius:'6px',padding:'12px'}},
+          React.createElement('span',{style:{...lbl,color:C.amber}},'SMART MONEY READING'),
+          pcrSignal&&React.createElement('div',{style:{marginBottom:'6px'}},
+            React.createElement('span',{style:{color:C.muted,fontSize:'10px'}},'PCR '+opts.pcr+': '),
+            React.createElement('span',{style:{color:pcrSignal.c,fontSize:'11px',fontWeight:600}},pcrSignal.t),
+            React.createElement('div',{style:{fontSize:'10px',color:C.muted,marginTop:'2px'}},parseFloat(opts.pcr)>1.1?'Heavy put writing → Market makers see support':parseFloat(opts.pcr)<0.9?'Heavy call writing → Resistance overhead':'Balanced positioning')
+          ),
+          oiRatio!==null&&React.createElement('div',{style:{marginBottom:'6px'}},
+            React.createElement('span',{style:{color:C.muted,fontSize:'10px'}},'PE/CE OI Ratio: '),
+            React.createElement('span',{style:{color:oiRatio>1.1?C.green:oiRatio<0.9?C.red:C.amber,fontSize:'11px',fontWeight:600}},oiRatio.toFixed(2)+' — '+(oiRatio>1.25?'Put buildup = Strong SUPPORT':oiRatio>1.05?'Mild support':oiRatio<0.75?'Call buildup = Strong RESISTANCE':oiRatio<0.95?'Mild resistance':'Balanced OI'))
+          ),
+          ivSignal&&React.createElement('div',{style:{marginBottom:'6px'}},
+            React.createElement('span',{style:{color:C.muted,fontSize:'10px'}},'IV%ile '+opts.iv+'%: '),
+            React.createElement('span',{style:{color:ivSignal.c,fontSize:'11px',fontWeight:600}},ivSignal.t)
+          ),
+          opts.maxPain&&React.createElement('div',{style:{marginBottom:'6px',fontSize:'10px',color:C.muted}},'Max Pain ₹'+opts.maxPain+' — institutional pinning target on expiry'),
+          opts.dte&&React.createElement('div',{style:{fontSize:'10px',color:parseInt(opts.dte)<5?C.red:parseInt(opts.dte)<10?C.amber:C.muted}},'DTE: '+opts.dte+' days '+(parseInt(opts.dte)<5?'⚠ Near expiry — use spreads':parseInt(opts.dte)<10?'· Accelerated decay':'· Normal decay zone')),
+          !pcrSignal&&!oiRatio&&!ivSignal&&React.createElement('div',{style:{fontSize:'11px',color:C.muted}},'Enter options data above to decode smart money positioning')
+        ),
+        React.createElement('div',{style:{marginTop:'10px',borderTop:`1px solid ${C.border}`,paddingTop:'10px'}},
+          React.createElement('span',{style:lbl},'QUICK REFERENCE'),
+          [['PCR > 1.2','Bullish (put writing dominance)'],['PCR < 0.8','Bearish (call writing dominance)'],['High CE OI at strike','Resistance level for the stock'],['High PE OI at strike','Support level for the stock'],['IV > 65%ile','Elevated fear → sell premium'],['IV < 30%ile','Complacent → buy cheap options']].map(([k,v])=>
+            React.createElement('div',{key:k,style:{display:'flex',gap:'8px',fontSize:'10px',marginBottom:'3px'}},
+              React.createElement('span',{style:{color:C.blue,minWidth:'120px'}},k),
+              React.createElement('span',{style:{color:C.muted}},v)
+            )
+          )
+        )
+      ),
+
+      // PANEL 3: SIGNAL + SETUP
+      React.createElement('div',{style:card},
+        React.createElement('div',{style:{fontSize:'11px',letterSpacing:'2px',color:setup.color,marginBottom:'14px'}},'◉ COMBINED SIGNAL & TRADE SETUP'),
+        React.createElement('div',{style:{marginBottom:'16px'}},
+          React.createElement('div',{style:{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:'8px'}},
+            React.createElement('span',{style:{fontSize:'10px',color:C.red}},'BEARISH −100'),
+            React.createElement('div',{style:{textAlign:'center'}},
+              React.createElement('div',{style:{fontFamily:C.cond,fontSize:'30px',fontWeight:900,color:setup.color,lineHeight:1}},(combined>0?'+':'')+combined),
+              React.createElement('div',{style:{fontSize:'10px',color:C.muted}},'COMBINED SCORE')
+            ),
+            React.createElement('span',{style:{fontSize:'10px',color:C.green}},'+100 BULLISH')
+          ),
+          React.createElement('div',{style:{position:'relative',height:'10px',background:`linear-gradient(to right,${C.red}88,#172030,${C.green}88)`,borderRadius:'5px'}},
+            React.createElement('div',{style:{position:'absolute',top:'-4px',left:`${Math.max(3,Math.min(97,50+combined/2))}%`,transform:'translateX(-50%)',width:'18px',height:'18px',background:setup.color,borderRadius:'50%',border:`3px solid ${C.bg}`,boxShadow:`0 0 10px ${setup.color}88`,transition:'left 0.5s ease'}})
+          ),
+          React.createElement('div',{style:{display:'flex',justifyContent:'space-between',marginTop:'8px',fontSize:'10px'}},
+            React.createElement('div',{style:{color:C.muted}},'News: ',React.createElement('span',{style:{color:sentColor(analysis?.sentiment)}},analysis?.score!==undefined?fmtNum(analysis.score):'N/A'),' (60%)'),
+            React.createElement('div',{style:{color:C.muted}},'Options: ',React.createElement('span',{style:{color:C.blue}},optScore!==0||opts.pcr||opts.ceOI?fmtNum(optScore):'N/A'),' (40%)')
+          )
+        ),
+        React.createElement('div',{style:{background:C.card2,borderRadius:'6px',padding:'12px',border:`1px solid ${setup.color}33`,marginBottom:'12px'}},
+          React.createElement('span',{style:{...lbl,color:setup.color}},'RECOMMENDED SETUP'),
+          React.createElement('div',{style:{fontFamily:C.cond,fontSize:'18px',fontWeight:800,color:setup.color,letterSpacing:'1px',marginBottom:'4px'}},setup.label),
+          React.createElement('div',{style:{fontSize:'10px',color:C.muted,marginBottom:'10px'}},'Direction: ',React.createElement('strong',{style:{color:setup.color}},setup.dir),' · Risk: ',React.createElement('strong',{style:{color:C.amber}},setup.risk)),
+          React.createElement('div',{style:{fontSize:'10px',color:C.text,lineHeight:1.6,marginBottom:'10px',borderLeft:`2px solid ${setup.color}66`,paddingLeft:'8px'}},setup.note),
+          React.createElement('span',{style:lbl},'EXECUTION STEPS'),
+          setup.steps.map((s,i)=>React.createElement('div',{key:i,style:{fontSize:'10px',color:C.muted,marginBottom:'3px'}},React.createElement('span',{style:{color:setup.color}},i+1+'. '),s))
+        ),
+        React.createElement('div',{style:{marginBottom:'14px'}},
+          React.createElement('span',{style:{...lbl,color:C.amber}},'RISK MANAGEMENT RULES'),
+          ['1-2% max capital per trade','Book 50% at 1:1 RR, trail the rest','SL = premium paid (never hold 0)','Avoid trading 30 min before events','No averaging losing options — ever','Close all before expiry if in profit','Max 3 concurrent open positions'].map((r,i)=>
+            React.createElement('div',{key:i,style:{fontSize:'10px',color:C.muted,marginBottom:'3px'}},'→ '+r)
+          )
+        ),
+        React.createElement('div',{style:{borderTop:`1px solid ${C.border}`,paddingTop:'12px'}},
+          React.createElement('span',{style:{...lbl,color:C.blue}},'QUICK LOG TRADE — '+stock),
+          React.createElement('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'6px',marginBottom:'6px'}},
+            React.createElement('div',null,React.createElement('span',{style:lbl},'Type'),React.createElement('select',{value:tradeForm.type,onChange:e=>setTradeForm(f=>({...f,type:e.target.value})),style:inp},React.createElement('option',null,'CE'),React.createElement('option',null,'PE'))),
+            React.createElement('div',null,React.createElement('span',{style:lbl},'Strike ₹'),React.createElement('input',{type:'text',placeholder:'e.g. 2800',value:tradeForm.strike,onChange:e=>setTradeForm(f=>({...f,strike:e.target.value})),style:inp})),
+            React.createElement('div',null,React.createElement('span',{style:lbl},'Lots'),React.createElement('input',{type:'number',min:'1',value:tradeForm.lots,onChange:e=>setTradeForm(f=>({...f,lots:e.target.value})),style:inp}))
+          ),
+          React.createElement('div',{style:{display:'grid',gridTemplateColumns:'1fr 1fr 1fr',gap:'6px',marginBottom:'6px'}},
+            React.createElement('div',null,React.createElement('span',{style:lbl},'Buy Price ₹'),React.createElement('input',{type:'number',step:'0.05',placeholder:'Premium',value:tradeForm.buy,onChange:e=>setTradeForm(f=>({...f,buy:e.target.value})),style:inp})),
+            React.createElement('div',null,React.createElement('span',{style:lbl},'Expiry'),React.createElement('input',{type:'text',placeholder:'24Apr25',value:tradeForm.expiry,onChange:e=>setTradeForm(f=>({...f,expiry:e.target.value})),style:inp})),
+            React.createElement('div',null,React.createElement('span',{style:lbl},'Status'),React.createElement('select',{value:tradeForm.status,onChange:e=>setTradeForm(f=>({...f,status:e.target.value})),style:inp},React.createElement('option',{value:'OPEN'},'OPEN'),React.createElement('option',{value:'CLOSED'},'CLOSED')))
+          ),
+          tradeForm.status==='CLOSED'&&React.createElement('div',{style:{marginBottom:'6px'}},React.createElement('span',{style:lbl},'Sell Price ₹'),React.createElement('input',{type:'number',step:'0.05',placeholder:'Exit premium',value:tradeForm.sell,onChange:e=>setTradeForm(f=>({...f,sell:e.target.value})),style:inp})),
+          React.createElement(Btn,{onClick:addTrade,color:C.blue,full:true},'+ LOG TRADE FOR '+stock)
+        )
+      )
+    ),
+
+    // BOTTOM: PNL TRACKER
+    React.createElement('div',{style:card},
+      React.createElement('div',{style:{display:'flex',gap:'12px',marginBottom:'14px',flexWrap:'wrap',alignItems:'center'}},
+        [{label:'TOTAL P&L',value:`₹${totalPnL>=0?'+':''}${totalPnL.toFixed(0)}`,color:totalPnL>=0?C.green:C.red},{label:'TOTAL TRADES',value:trades.length,color:C.text},{label:'OPEN',value:trades.filter(t=>t.status==='OPEN').length,color:C.amber},{label:'CLOSED',value:closedTrades.length,color:C.text},{label:'WIN RATE',value:winRate?`${winRate}%`:'—',color:winRate>=50?C.green:C.red},{label:'W / L',value:`${winTrades} / ${closedTrades.length-winTrades}`,color:C.text}].map(s=>
+          React.createElement('div',{key:s.label,style:{background:C.card2,border:`1px solid ${C.border}`,borderRadius:'6px',padding:'8px 14px',minWidth:'90px'}},
+            React.createElement('div',{style:{fontSize:'9px',color:C.muted,letterSpacing:'1px',marginBottom:'3px'}},s.label),
+            React.createElement('div',{style:{fontFamily:C.cond,fontSize:'20px',fontWeight:700,color:s.color}},s.value)
+          )
+        ),
+        React.createElement('div',{style:{marginLeft:'auto',display:'flex',gap:'4px',alignItems:'center'}},
+          React.createElement('button',{className:`tab-btn${tab==='signal'?' active':''}`,onClick:()=>setTab('signal')},'TRADE LOG'),
+          React.createElement('button',{className:`tab-btn${tab==='backtest'?' active':''}`,onClick:()=>setTab('backtest')},'BACKTEST NOTES')
+        )
+      ),
+
+      tab==='signal'&&(trades.length===0
+        ?React.createElement('div',{style:{textAlign:'center',color:C.muted,padding:'24px',fontSize:'11px'}},'No trades logged yet. Use the Quick Log in Panel 3 to record your trades.')
+        :React.createElement('div',{style:{overflowX:'auto'}},
+          React.createElement('table',{style:{width:'100%',borderCollapse:'collapse',fontSize:'11px'}},
+            React.createElement('thead',null,React.createElement('tr',{style:{borderBottom:`1px solid ${C.border}`}},
+              ['Date','Stock','Type','Strike','Expiry','Buy ₹','Sell ₹','Lots','P&L ₹','P&L %','Status','Action'].map(h=>React.createElement('th',{key:h,style:{textAlign:'left',padding:'6px 8px',color:C.muted,fontWeight:400,fontSize:'10px',letterSpacing:'1px',whiteSpace:'nowrap'}},h))
+            )),
+            React.createElement('tbody',null,trades.map(t=>React.createElement('tr',{key:t.id,style:{borderBottom:`1px solid ${C.dim}`}},
+              React.createElement('td',{style:{padding:'8px',color:C.muted}},t.date),
+              React.createElement('td',{style:{padding:'8px',color:C.blue,fontWeight:600}},t.stock),
+              React.createElement('td',{style:{padding:'8px',color:t.type==='CE'?C.green:C.red,fontWeight:600}},t.type),
+              React.createElement('td',{style:{padding:'8px'}},t.strike),
+              React.createElement('td',{style:{padding:'8px',color:C.muted}},t.expiry||'—'),
+              React.createElement('td',{style:{padding:'8px'}},t.buy),
+              React.createElement('td',{style:{padding:'8px'}},t.sell||'—'),
+              React.createElement('td',{style:{padding:'8px',color:C.muted}},t.lots),
+              React.createElement('td',{style:{padding:'8px',fontWeight:600,color:t.pnl===null?C.muted:t.pnl>=0?C.green:C.red}},t.pnl===null?'—':`₹${t.pnl>=0?'+':''}${t.pnl.toFixed(0)}`),
+              React.createElement('td',{style:{padding:'8px',color:t.pnlPct===null?C.muted:parseFloat(t.pnlPct)>=0?C.green:C.red}},t.pnlPct===null?'—':`${parseFloat(t.pnlPct)>=0?'+':''}${t.pnlPct}%`),
+              React.createElement('td',{style:{padding:'8px'}},React.createElement('span',{style:{fontSize:'10px',color:t.status==='OPEN'?C.amber:t.pnl>=0?C.green:C.red,letterSpacing:'1px'}},'⬤ '+t.status)),
+              React.createElement('td',{style:{padding:'8px'}},t.status==='OPEN'&&React.createElement('button',{onClick:()=>closeTrade(t.id),style:{background:'none',border:`1px solid ${C.border2}`,borderRadius:'4px',color:C.muted,fontSize:'10px',padding:'3px 8px',cursor:'pointer'}},'Close'))
+            )))
+          )
+        )
+      ),
+
+      tab==='backtest'&&React.createElement('div',null,
+        React.createElement('div',{style:{marginBottom:'12px',display:'flex',gap:'8px'}},
+          React.createElement('textarea',{value:noteText,onChange:e=>setNoteText(e.target.value),placeholder:`Daily observation for ${stock}... e.g. "PCR 1.35, FII bought ₹800Cr. Entered 2800CE @ ₹42. Signal: +68"`,style:{...inp,height:'68px',fontFamily:C.mono,flex:1}}),
+          React.createElement(Btn,{onClick:addNote,color:C.amber},'+ ADD')
+        ),
+        btNotes.length===0
+          ?React.createElement('div',{style:{textAlign:'center',color:C.muted,padding:'20px',fontSize:'11px'}},'No backtest notes yet. Log daily observations to build your trading journal.')
+          :React.createElement('div',{style:{display:'flex',flexDirection:'column',gap:'8px',maxHeight:'280px',overflowY:'auto'}},
+            btNotes.map(n=>React.createElement('div',{key:n.id,style:{background:C.card2,borderRadius:'5px',padding:'10px 12px',borderLeft:`2px solid ${sentColor(n.sentiment)}`}},
+              React.createElement('div',{style:{display:'flex',justifyContent:'space-between',marginBottom:'4px'}},
+                React.createElement('span',{style:{color:C.blue,fontSize:'11px',fontWeight:600}},n.stock),
+                React.createElement('span',{style:{color:C.muted,fontSize:'10px'}},n.date),
+                React.createElement('span',{style:{color:sentColor(n.sentiment),fontSize:'10px'}},n.sentiment+' ('+(n.score>0?'+':'')+n.score+')')
+              ),
+              React.createElement('div',{style:{fontSize:'11px',color:C.text,lineHeight:1.5}},n.text)
+            ))
+          )
+      )
+    ),
+
+    // DISCLAIMER
+    React.createElement('div',{style:{marginTop:'12px',textAlign:'center',fontSize:'9px',color:C.dim,lineHeight:1.6}},'⚠ DISCLAIMER: This tool is for educational purposes only. News analysis is AI-generated and may be incomplete or delayed. Options trading involves substantial risk of loss. Always consult a SEBI-registered advisor.')
+  );
+}
+
+ReactDOM.render(React.createElement(App),document.getElementById('root'));
+</script>
+</body>
+</html>
